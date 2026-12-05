@@ -10,6 +10,12 @@
           </div>
         }
 
+        @if (sesionVencida) {
+          <div class="alert alert-warning" role="alert">
+            Tu sesión venció. Vuelve a ingresar para continuar.
+          </div>
+        }
+
         @if (claveActualizada) {
           <div class="alert alert-success" role="alert">
             Tu contraseña fue actualizada. Ingresa con tu contraseña nueva.

@@ -55,7 +55,8 @@ export class Register {
     this.enviando.set(true);
     this.errorRegistro.set('');
 
-    const { aceptaPrivacidad, ...datos } = this.form.getRawValue();
+    // La aceptación del aviso de privacidad (Ley 29733) se registra en la BD con su fecha
+    const datos = this.form.getRawValue();
 
     this.auth.register(datos).subscribe((respuesta) => {
       this.enviando.set(false);

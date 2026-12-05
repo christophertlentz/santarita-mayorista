@@ -1,5 +1,7 @@
-import { Injectable, computed, signal } from '@angular/core';
-import { Observable, delay, of, tap } from 'rxjs';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Observable, catchError, delay, map, of, tap } from 'rxjs';
+import { API_CONFIG } from '../config/api.config';
 import { Customer } from '../../models/customer';
 import { ResponseBase } from '../../models/response-base';
 import { ACCOUNTS_MOCK, Account } from '../data/customers.mock';
@@ -25,10 +27,30 @@ export interface RegisterData {
   telefono: string;
   correo: string;
   password: string;
+  aceptaPrivacidad?: boolean;
 }
+
+// Respuesta de POST /api/auth/login
+interface LoginData {
+  token: string;
+  expira: number; // segundos desde 1970 (claim "exp" del JWT)
+  usuario: Customer;
+}
+
+// Lo que se guarda en localStorage: el usuario, el JWT y su vencimiento (nunca la contraseña)
+interface Sesion {
+  usuario: Customer;
+  token: string | null; // null con los datos simulados
+  expira: number | null; // milisegundos
+}
+
+const ERROR_CONEXION = 'No pudimos conectarnos con el servidor. Inténtalo de nuevo.';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private http = inject(HttpClient);
+  private config = inject(API_CONFIG);
+
   // Cuentas de prueba + las que se registran desde el formulario
   // (con las contraseñas cambiadas desde "Olvidé mi contraseña", HU13)
   private cuentas: Account[] = this.aplicarClavesNuevas([
@@ -39,12 +61,151 @@ export class AuthService {
   // HU13: enlaces de recuperación (los de prueba + los solicitados desde el formulario)
   private tokens: ResetToken[] = [...tokensDemo(), ...this.cargarTokens()];
 
-  // Usuario con sesión iniciada (se recupera al recargar la página)
-  readonly usuario = signal<Customer | null>(this.cargarSesion());
+  // Sesión actual (se recupera al recargar la página si el token no venció)
+  private sesion = signal<Sesion | null>(this.cargarSesion());
+
+  // Usuario con sesión iniciada. Con la API real, el rol sale del JWT.
+  readonly usuario = computed(() => this.sesion()?.usuario ?? null);
   readonly estaAutenticado = computed(() => this.usuario() !== null);
+
+  // JWT para el interceptor HTTP (null si no hay sesión o se usan datos simulados)
+  token(): string | null {
+    return this.sesion()?.token ?? null;
+  }
+
+  // Si el token venció, cierra la sesión. Lo usa el guard antes de dejar pasar.
+  sesionVigente(): boolean {
+    const actual = this.sesion();
+    if (!actual) return false;
+    if (actual.expira !== null && actual.expira <= Date.now()) {
+      this.logout();
+      return false;
+    }
+    return true;
+  }
+
+  private get api(): string {
+    return `${this.config.apiUrl}/api`;
+  }
 
   // HU02: iniciar sesión con correo y contraseña
   login(correo: string, password: string): Observable<ResponseBase<Customer | null>> {
+    if (this.config.usarMock) return this.loginMock(correo, password);
+
+    return this.http
+      .post<ResponseBase<LoginData>>(`${this.api}/auth/login`, { correo: correo.trim(), password })
+      .pipe(
+        map((r) => {
+          if (!r.isSuccess || !r.data) return this.error(r.errorCode, r.errorMessage);
+          const usuario = this.usuarioDesdeToken(r.data.token, r.data.usuario);
+          this.guardarSesion({ usuario, token: r.data.token, expira: r.data.expira * 1000 });
+          return this.ok(usuario);
+        }),
+        catchError((e) => of(this.desdeError<Customer | null>(e, null))),
+      );
+  }
+
+  // HU01: registrar un cliente mayorista
+  register(datos: RegisterData): Observable<ResponseBase<Customer | null>> {
+    if (this.config.usarMock) return this.registerMock(datos);
+
+    return this.http
+      .post<ResponseBase<{ id: number }>>(`${this.api}/clientes`, {
+        ...datos,
+        correo: datos.correo.trim().toLowerCase(),
+        aceptaPrivacidad: datos.aceptaPrivacidad ?? false,
+      })
+      .pipe(
+        map((r) => (r.isSuccess ? this.ok(this.clienteRegistrado(r.data.id, datos)) : this.error(r.errorCode, r.errorMessage))),
+        catchError((e) => of(this.desdeError<Customer | null>(e, null))),
+      );
+  }
+
+  private solicitarRecuperacionMock(correo: string): Observable<ResponseBase<null>> {
+    if (this.config.usarMock) return this.solicitarRecuperacionMock(correo);
+    return this.postSinDatos('auth/recuperar', { correo: correo.trim().toLowerCase() });
+  }
+
+  // HU13, escenario 3: al abrir el enlace se revisa si todavía sirve
+  validarEnlace(token: string): Observable<ResponseBase<null>> {
+    if (this.config.usarMock) return this.validarEnlaceMock(token);
+    return this.postSinDatos('auth/validar-enlace', { token });
+  }
+
+  // HU13, escenario 2: guardar la contraseña nueva; el enlace queda usado
+  restablecerPassword(token: string, password: string): Observable<ResponseBase<null>> {
+    if (this.config.usarMock) return this.restablecerPasswordMock(token, password);
+    return this.postSinDatos('auth/restablecer', { token, password });
+  }
+
+  // HU02, escenario 1: a dónde va cada rol después de iniciar sesión
+  rutaInicio(rol: Rol): string {
+    return rol === 'cliente' ? '/catalogo' : '/panel';
+  }
+
+  // ===========================================================================
+  // API real
+  // ===========================================================================
+
+  private postSinDatos(ruta: string, cuerpo: object): Observable<ResponseBase<null>> {
+    return this.http.post<ResponseBase<unknown>>(`${this.api}/${ruta}`, cuerpo).pipe(
+      map((r) => ({ ...r, data: null })),
+      catchError((e) => of(this.desdeError<null>(e, null))),
+    );
+  }
+
+  // La API responde 4xx con el mismo formato ResponseBase; si no hay respuesta, es un error de red
+  private desdeError<T>(e: unknown, data: T): ResponseBase<T> {
+    const cuerpo = e instanceof HttpErrorResponse ? e.error : null;
+    if (cuerpo && typeof cuerpo === 'object' && 'isSuccess' in cuerpo) {
+      return { ...(cuerpo as ResponseBase<T>), data };
+    }
+    return { isSuccess: false, errorCode: '0500', errorMessage: ERROR_CONEXION, data };
+  }
+
+  // El rol que manda es el del JWT (es el mismo que valida la API en cada endpoint)
+  private usuarioDesdeToken(token: string, usuario: Customer): Customer {
+    const claims = this.leerClaims(token);
+    return claims?.rol ? { ...usuario, rol: claims.rol as Rol } : usuario;
+  }
+
+  // Lee el contenido del JWT (no verifica la firma: eso lo hace la API)
+  private leerClaims(token: string): { rol?: string; exp?: number } | null {
+    try {
+      const base64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const json = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'))
+          .join(''),
+      );
+      return JSON.parse(json);
+    } catch {
+      return null;
+    }
+  }
+
+  private clienteRegistrado(id: number, datos: RegisterData): Customer {
+    return {
+      id,
+      tipoDocumento: datos.tipoDocumento,
+      numeroDocumento: datos.numeroDocumento,
+      nombreNegocio: datos.nombreNegocio.trim(),
+      nombreContacto: datos.nombreContacto.trim(),
+      direccion: datos.direccion.trim(),
+      telefono: datos.telefono,
+      correo: datos.correo.trim().toLowerCase(),
+      lineaCredito: 0,
+      saldoDeuda: 0,
+      rol: 'cliente',
+    };
+  }
+
+  // ===========================================================================
+  // Datos simulados (TB1). Se usan mientras config.usarMock sea true.
+  // ===========================================================================
+
+  private loginMock(correo: string, password: string): Observable<ResponseBase<Customer | null>> {
     const buscado = correo.trim().toLowerCase();
     const cuenta = this.cuentas.find(
       (c) => c.cliente.correo.toLowerCase() === buscado && c.password === password,
@@ -58,13 +219,12 @@ export class AuthService {
     return of(respuesta).pipe(
       delay(300),
       tap((r) => {
-        if (r.isSuccess) this.guardarSesion(r.data);
+        if (r.isSuccess && r.data) this.guardarSesion({ usuario: r.data, token: null, expira: null });
       }),
     );
   }
 
-  // HU01: registrar un cliente mayorista
-  register(datos: RegisterData): Observable<ResponseBase<Customer | null>> {
+  private registerMock(datos: RegisterData): Observable<ResponseBase<Customer | null>> {
     const correo = datos.correo.trim().toLowerCase();
 
     // HU01, escenario 3: el documento ya está registrado
@@ -132,14 +292,12 @@ export class AuthService {
     return of(this.sinDatos()).pipe(delay(300));
   }
 
-  // HU13, escenario 3: al abrir el enlace se revisa si todavía sirve
-  validarEnlace(token: string): Observable<ResponseBase<null>> {
+  private validarEnlaceMock(token: string): Observable<ResponseBase<null>> {
     const respuesta = this.tokenVigente(token) ? this.sinDatos() : this.enlaceInvalido();
     return of(respuesta).pipe(delay(300));
   }
 
-  // HU13, escenario 2: guardar la contraseña nueva; el enlace queda usado
-  restablecerPassword(token: string, password: string): Observable<ResponseBase<null>> {
+  private restablecerPasswordMock(token: string, password: string): Observable<ResponseBase<null>> {
     const vigente = this.tokenVigente(token);
     if (!vigente) return of(this.enlaceInvalido()).pipe(delay(300));
 
@@ -157,11 +315,6 @@ export class AuthService {
         this.guardarTokens();
       }),
     );
-  }
-
-  // HU02, escenario 1: a dónde va cada rol después de iniciar sesión
-  rutaInicio(rol: Rol): string {
-    return rol === 'cliente' ? '/catalogo' : '/panel';
   }
 
   private ok(data: Customer): ResponseBase<Customer | null> {
@@ -237,20 +390,29 @@ export class AuthService {
     });
   }
 
-  // La sesión guarda solo los datos del cliente, nunca la contraseña
-  private guardarSesion(usuario: Customer | null): void {
-    this.usuario.set(usuario);
+  // La sesión guarda el usuario y el JWT, nunca la contraseña
+  private guardarSesion(sesion: Sesion | null): void {
+    this.sesion.set(sesion);
     try {
-      if (usuario) localStorage.setItem(SESSION_KEY, JSON.stringify(usuario));
+      if (sesion) localStorage.setItem(SESSION_KEY, JSON.stringify(sesion));
       else localStorage.removeItem(SESSION_KEY);
     } catch {
       /* sin almacenamiento */
     }
   }
 
-  private cargarSesion(): Customer | null {
+  // Al recargar: se descarta la sesión si el token ya venció
+  private cargarSesion(): Sesion | null {
     try {
-      return JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null');
+      const guardada = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null');
+      if (!guardada) return null;
+      // Formato anterior (TB1): se guardaba solo el usuario
+      const sesion: Sesion = 'usuario' in guardada ? guardada : { usuario: guardada, token: null, expira: null };
+      if (sesion.expira !== null && sesion.expira <= Date.now()) {
+        localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      return sesion;
     } catch {
       return null;
     }

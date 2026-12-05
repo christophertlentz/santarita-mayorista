@@ -24,6 +24,9 @@ export class Login {
   // HU13, escenario 2: mensaje al llegar después de crear una contraseña nueva
   claveActualizada = this.route.snapshot.queryParamMap.get('clave') === 'ok';
 
+  // La API respondió 401 con un token vencido o inválido (lo detecta el interceptor)
+  sesionVencida = this.route.snapshot.queryParamMap.get('sesion') === 'vencida';
+
   form = this.fb.nonNullable.group({
     correo: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],
