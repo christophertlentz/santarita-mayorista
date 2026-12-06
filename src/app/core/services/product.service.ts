@@ -1,26 +1,34 @@
-import { Injectable } from '@angular/core';
-import { Observable, delay, of } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable, delay, map, of, tap } from 'rxjs';
 import { Product } from '../../models/product';
 import { ResponseBase } from '../../models/response-base';
-import { PRODUCTS_MOCK } from '../data/products.mock';
-
-const STORAGE_KEY = 'santarita-productos';
+import { API_URL } from '../config/api';
 
 @Injectable({ providedIn: 'root' })
 export class ProductService {
-  // HU08: se parte de los datos simulados; los cambios del administrador se guardan en el navegador
-  private productos: Product[] = this.cargar();
+  private http = inject(HttpClient);
 
-  // HU03: lista completa del catálogo
+  // Copia en memoria de la última lista recibida de la API
+  private productos: Product[] = [];
+
+  // HU03: lista completa del catálogo desde la API (Lambda 1884_sr_get_productos)
   getProducts(): Observable<ResponseBase<Product[]>> {
-    return of(this.ok(this.productos)).pipe(delay(300));
+    return this.http.get<ResponseBase<Product[]>>(`${API_URL}/productos`).pipe(
+      tap(r => {
+        if (r.isSuccess) this.productos = r.data;
+      })
+    );
   }
 
   // HU04: detalle de un producto por su id
   getProductById(id: number): Observable<ResponseBase<Product | undefined>> {
-    const producto = this.productos.find(p => p.id === id);
-    const respuesta = producto ? this.ok<Product | undefined>(producto) : this.error('0404', 'Producto no encontrado');
-    return of(respuesta).pipe(delay(300));
+    return this.getProducts().pipe(
+      map(r => {
+        const producto = r.data.find(p => p.id === id);
+        return producto ? this.ok<Product | undefined>(producto) : this.error('0404', 'Producto no encontrado');
+      })
+    );
   }
 
   // HU03: categorías para el filtro, sin repetir
@@ -28,18 +36,17 @@ export class ProductService {
     return [...new Set(this.productos.map(p => p.categoria))];
   }
 
-  // HU08: registrar un producto nuevo
+  // HU08: registrar un producto nuevo (pendiente de conectar a la API)
   crearProducto(datos: Omit<Product, 'id'>): Observable<ResponseBase<Product | undefined>> {
     if (this.nombreRepetido(datos.nombre)) {
       return of(this.error('0409', 'Ya existe un producto con ese nombre.')).pipe(delay(300));
     }
     const producto: Product = { ...datos, id: Math.max(0, ...this.productos.map(p => p.id)) + 1 };
     this.productos = [...this.productos, producto];
-    this.guardar();
     return of(this.ok<Product | undefined>(producto)).pipe(delay(300));
   }
 
-  // HU08: editar un producto existente (también lo usa HU09 para actualizar el stock)
+  // HU08: editar un producto existente (pendiente de conectar a la API)
   actualizarProducto(producto: Product): Observable<ResponseBase<Product | undefined>> {
     if (!this.productos.some(p => p.id === producto.id)) {
       return of(this.error('0404', 'Producto no encontrado')).pipe(delay(300));
@@ -48,7 +55,6 @@ export class ProductService {
       return of(this.error('0409', 'Ya existe un producto con ese nombre.')).pipe(delay(300));
     }
     this.productos = this.productos.map(p => (p.id === producto.id ? producto : p));
-    this.guardar();
     return of(this.ok<Product | undefined>(producto)).pipe(delay(300));
   }
 
@@ -63,22 +69,5 @@ export class ProductService {
 
   private error(errorCode: string, errorMessage: string): ResponseBase<Product | undefined> {
     return { isSuccess: false, errorCode, errorMessage, data: undefined };
-  }
-
-  private guardar(): void {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.productos));
-    } catch {
-      /* sin almacenamiento */
-    }
-  }
-
-  private cargar(): Product[] {
-    try {
-      const guardados = localStorage.getItem(STORAGE_KEY);
-      return guardados ? JSON.parse(guardados) : [...PRODUCTS_MOCK];
-    } catch {
-      return [...PRODUCTS_MOCK];
-    }
   }
 }
