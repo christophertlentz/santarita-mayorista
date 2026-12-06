@@ -1,8 +1,9 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Product } from '../../../models/product';
 import { ProductService } from '../../../core/services/product.service';
 import { CartService } from '../../../core/services/cart.service';
+import { extraerMensajeError } from '../../../core/utils/http-error';
 
 @Component({
   selector: 'app-catalog',
@@ -11,6 +12,7 @@ import { CartService } from '../../../core/services/cart.service';
   styleUrl: './catalog.css'
 })
 export class Catalog implements OnInit {
+  private route = inject(ActivatedRoute);
   private productService = inject(ProductService);
   private cart = inject(CartService);
 
@@ -33,20 +35,30 @@ export class Catalog implements OnInit {
   });
 
   ngOnInit(): void {
+    const categoriaParam = this.route.snapshot.queryParamMap.get('categoria');
+    if (categoriaParam) {
+      this.categoria.set(categoriaParam);
+    }
     this.cargar();
   }
 
   cargar(): void {
     this.cargando.set(true);
     this.error.set('');
-    this.productService.getProducts().subscribe(respuesta => {
-      if (respuesta.isSuccess) {
-        this.productos.set(respuesta.data);
-        this.categorias.set(this.productService.getCategories());
-      } else {
-        this.error.set(respuesta.errorMessage);
+    this.productService.getProducts().subscribe({
+      next: respuesta => {
+        if (respuesta.isSuccess && Array.isArray(respuesta.data)) {
+          this.productos.set(respuesta.data);
+          this.categorias.set(this.productService.getCategories());
+        } else {
+          this.error.set(respuesta.errorMessage || 'No se pudieron cargar los productos.');
+        }
+        this.cargando.set(false);
+      },
+      error: err => {
+        this.error.set(extraerMensajeError(err, 'No se pudo cargar el catálogo de productos.'));
+        this.cargando.set(false);
       }
-      this.cargando.set(false);
     });
   }
 

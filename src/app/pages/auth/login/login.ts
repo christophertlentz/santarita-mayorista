@@ -20,6 +20,8 @@ export class Login {
 
   // HU01, escenario 1: mensaje de confirmación al llegar desde el registro
   registroExitoso = this.route.snapshot.queryParamMap.get('registro') === 'ok';
+  // HU13: mensaje de confirmación al llegar desde recuperación de contraseña
+  recuperarExitoso = this.route.snapshot.queryParamMap.get('recuperar') === 'ok';
 
   form = this.fb.nonNullable.group({
     correo: ['', [Validators.required, Validators.email]],

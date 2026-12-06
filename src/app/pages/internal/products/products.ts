@@ -5,7 +5,16 @@ import {
 } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ProductService } from '../../../core/services/product.service';
+import { extraerMensajeError } from '../../../core/utils/http-error';
 import { Presentation, Product } from '../../../models/product';
+
+interface PresentacionFormValue {
+  tipo: string;
+  unidades: number;
+  precio: number;
+  desdeCantidad?: number | null;
+  precioEscala?: number | null;
+}
 
 // HU08: si hay precio por volumen, deben ir los dos datos y el precio debe ser menor al normal
 function escalaValida(grupo: AbstractControl): ValidationErrors | null {
@@ -32,6 +41,7 @@ export class Products {
   productos = signal<Product[]>([]);
   categorias = signal<string[]>([]);
   cargando = signal(true);
+  errorCarga = signal('');
   mostrarFormulario = signal(false);
   editandoId = signal<number | null>(null);
   guardando = signal(false);
@@ -43,6 +53,7 @@ export class Products {
     marca: ['', Validators.required],
     categoria: ['', Validators.required],
     stock: [0, [Validators.required, Validators.min(0)]],
+    stockMinimo: [0, [Validators.required, Validators.min(0)]],
     presentaciones: this.fb.array<FormGroup>([]),
   });
 
@@ -56,17 +67,28 @@ export class Products {
 
   cargar(): void {
     this.cargando.set(true);
-    this.productService.getProducts().subscribe((r) => {
-      this.productos.set([...r.data]);
-      this.categorias.set(this.productService.getCategories());
-      this.cargando.set(false);
+    this.errorCarga.set('');
+    this.productService.getProducts().subscribe({
+      next: (r) => {
+        this.cargando.set(false);
+        if (r.isSuccess && Array.isArray(r.data)) {
+          this.productos.set([...r.data]);
+          this.categorias.set(this.productService.getCategories());
+        } else {
+          this.errorCarga.set(r.errorMessage || 'No se pudo cargar la lista de productos.');
+        }
+      },
+      error: (err) => {
+        this.cargando.set(false);
+        this.errorCarga.set(extraerMensajeError(err, 'No se pudo cargar la lista de productos.'));
+      },
     });
   }
 
   // Abrir el formulario vacío para un producto nuevo
   nuevo(): void {
     this.editandoId.set(null);
-    this.form.reset({ nombre: '', marca: '', categoria: '', stock: 0 });
+    this.form.reset({ nombre: '', marca: '', categoria: '', stock: 0, stockMinimo: 0 });
     this.presentaciones.clear();
     this.presentaciones.push(this.crearPresentacion());
     this.abrirFormulario();
@@ -75,7 +97,13 @@ export class Products {
   // Abrir el formulario con los datos del producto elegido
   editar(p: Product): void {
     this.editandoId.set(p.id);
-    this.form.reset({ nombre: p.nombre, marca: p.marca, categoria: p.categoria, stock: p.stock });
+    this.form.reset({
+      nombre: p.nombre,
+      marca: p.marca,
+      categoria: p.categoria,
+      stock: p.stock,
+      stockMinimo: p.stockMinimo ?? 0,
+    });
     this.presentaciones.clear();
     p.presentaciones.forEach((pres) => this.presentaciones.push(this.crearPresentacion(pres)));
     this.abrirFormulario();
@@ -95,7 +123,7 @@ export class Products {
   }
 
   guardar(): void {
-    if (this.form.invalid) {
+    if (this.form.invalid || this.guardando()) {
       this.form.markAllAsTouched();
       return;
     }
@@ -105,7 +133,8 @@ export class Products {
       marca: v.marca.trim(),
       categoria: v.categoria.trim(),
       stock: v.stock,
-      presentaciones: v.presentaciones.map((p) => this.limpiar(p)),
+      stockMinimo: v.stockMinimo,
+      presentaciones: (v.presentaciones as PresentacionFormValue[]).map((p) => this.limpiar(p)),
     };
 
     const id = this.editandoId();
@@ -117,16 +146,25 @@ export class Products {
 
     this.guardando.set(true);
     this.error.set('');
-    peticion.subscribe((r) => {
-      this.guardando.set(false);
-      if (!r.isSuccess) {
-        this.error.set(r.errorMessage);
-        return;
-      }
-      this.mensaje.set(id === null ? `Producto "${datos.nombre}" registrado.` : `Producto "${datos.nombre}" actualizado.`);
-      this.mostrarFormulario.set(false);
-      this.cargar();
-      setTimeout(() => this.mensaje.set(''), 3000);
+    peticion.subscribe({
+      next: (r) => {
+        this.guardando.set(false);
+        if (!r.isSuccess) {
+          this.error.set(r.errorMessage || 'No se pudo guardar el producto.');
+          return;
+        }
+        this.mensaje.set(
+          id === null
+            ? `Producto "${datos.nombre}" registrado.`
+            : `Producto "${datos.nombre}" actualizado.`
+        );
+        this.mostrarFormulario.set(false);
+        this.cargar();
+      },
+      error: (err) => {
+        this.guardando.set(false);
+        this.error.set(extraerMensajeError(err, 'No se pudo guardar el producto.'));
+      },
     });
   }
 
@@ -135,7 +173,7 @@ export class Products {
     return !!c && c.invalid && c.touched;
   }
 
-    private abrirFormulario(): void {
+  private abrirFormulario(): void {
     this.error.set('');
     this.mensaje.set('');
     this.mostrarFormulario.set(true);
@@ -156,7 +194,7 @@ export class Products {
   }
 
   // Quita los campos de escala vacíos antes de guardar
-  private limpiar(p: any): Presentation {
+  private limpiar(p: PresentacionFormValue): Presentation {
     const pres: Presentation = { tipo: p.tipo.trim(), unidades: p.unidades, precio: p.precio };
     if (p.desdeCantidad && p.precioEscala) {
       pres.desdeCantidad = p.desdeCantidad;

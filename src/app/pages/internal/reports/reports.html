@@ -1,0 +1,220 @@
+<section>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <a routerLink="/panel" class="text-decoration-none small">
+        <i class="bi bi-arrow-left"></i> Volver al panel
+      </a>
+      <h1 class="h3 mb-0">Reportes de ventas</h1>
+    </div>
+    <div class="d-flex flex-wrap gap-1">
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="aplicarRangoDias(7)">
+        Últimos 7 días
+      </button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="aplicarRangoDias(30)">
+        Últimos 30 días
+      </button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="aplicarMesActual()">
+        Este mes
+      </button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="aplicarAnioActual()">
+        Este año
+      </button>
+    </div>
+  </div>
+
+  <!-- Filtro por rango de fechas -->
+  <div class="card shadow-sm mb-4">
+    <div class="card-body">
+      <form [formGroup]="form" (ngSubmit)="consultar()" novalidate>
+        <div class="row g-3 align-items-end">
+          <div class="col-sm-5 col-md-4">
+            <label for="desde" class="form-label">Desde</label>
+            <input
+              id="desde"
+              type="date"
+              class="form-control"
+              formControlName="desde"
+              [class.is-invalid]="form.controls.desde.invalid && form.controls.desde.touched"
+            />
+          </div>
+          <div class="col-sm-5 col-md-4">
+            <label for="hasta" class="form-label">Hasta</label>
+            <input
+              id="hasta"
+              type="date"
+              class="form-control"
+              formControlName="hasta"
+              [class.is-invalid]="
+                (form.controls.hasta.invalid && form.controls.hasta.touched) ||
+                form.hasError('rangoInvalido')
+              "
+            />
+          </div>
+          <div class="col-sm-2 col-md-4 d-grid d-md-block">
+            <button type="submit" class="btn btn-success" [disabled]="cargando()">
+              @if (cargando()) {
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                Consultando...
+              } @else {
+                <i class="bi bi-bar-chart-line"></i> Consultar
+              }
+            </button>
+          </div>
+        </div>
+        @if (form.hasError('rangoInvalido')) {
+          <div class="text-danger small mt-2">
+            La fecha "Desde" no puede ser posterior a la fecha "Hasta".
+          </div>
+        }
+      </form>
+    </div>
+  </div>
+
+  @if (cargando()) {
+    <div class="text-center py-5">
+      <div class="spinner-border text-success" role="status"></div>
+      <p class="mt-2 text-secondary">Generando reporte de ventas...</p>
+    </div>
+  } @else if (error()) {
+    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+      <span><i class="bi bi-exclamation-triangle"></i> {{ error() }}</span>
+      <button type="button" class="btn btn-outline-danger btn-sm" (click)="consultar()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (reporte(); as rep) {
+    <p class="small text-secondary mb-3">
+      Periodo consultado: <strong>{{ rep.desde }}</strong> al <strong>{{ rep.hasta }}</strong>
+    </p>
+
+    <!-- KPIs de resumen -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100 border-success-subtle">
+          <div class="card-body">
+            <div class="small text-secondary">Total vendido</div>
+            <div class="fs-3 fw-bold text-success">
+              S/ {{ rep.resumen.totalVendido.toFixed(2) }}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body">
+            <div class="small text-secondary">Pedidos registrados</div>
+            <div class="fs-3 fw-bold">{{ rep.resumen.pedidos }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body">
+            <div class="small text-secondary">Ticket promedio</div>
+            <div class="fs-3 fw-bold">S/ {{ rep.resumen.ticketPromedio.toFixed(2) }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    @if (rep.resumen.pedidos === 0) {
+      <div class="card shadow-sm">
+        <div class="card-body text-center py-5">
+          <i class="bi bi-calendar-x fs-1 text-secondary"></i>
+          <h2 class="h5 mt-2">Sin ventas en el periodo seleccionado</h2>
+          <p class="text-secondary small mb-0">
+            Prueba ampliando el rango de fechas para consultar otros periodos.
+          </p>
+        </div>
+      </div>
+    } @else {
+      <div class="row g-4">
+        <!-- Top productos -->
+        <div class="col-lg-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-header fw-semibold">
+              <i class="bi bi-box-seam text-success"></i> Productos más vendidos
+            </div>
+            <div class="card-body">
+              @if (rep.topProductos.length === 0) {
+                <p class="text-secondary small mb-0">No hay productos registrados en este periodo.</p>
+              } @else {
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Producto</th>
+                        <th class="text-end">Unidades</th>
+                        <th class="text-end">Monto</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of rep.topProductos; track p.nombre) {
+                        <tr>
+                          <td>
+                            <div class="fw-semibold">{{ p.nombre }}</div>
+                            <div class="progress mt-1" style="height: 6px" aria-hidden="true">
+                              <div
+                                class="progress-bar bg-success"
+                                [style.width.%]="porcentajeBarra(p.monto, maxMontoProducto())"
+                              ></div>
+                            </div>
+                          </td>
+                          <td class="text-end">{{ p.unidades }}</td>
+                          <td class="text-end fw-semibold">S/ {{ p.monto.toFixed(2) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Top clientes -->
+        <div class="col-lg-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-header fw-semibold">
+              <i class="bi bi-trophy text-warning"></i> Clientes principales
+            </div>
+            <div class="card-body">
+              @if (rep.topClientes.length === 0) {
+                <p class="text-secondary small mb-0">No hay clientes registrados en este periodo.</p>
+              } @else {
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th>Negocio</th>
+                        <th class="text-end">Pedidos</th>
+                        <th class="text-end">Monto</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (c of rep.topClientes; track c.nombreNegocio) {
+                        <tr>
+                          <td>
+                            <div class="fw-semibold">{{ c.nombreNegocio }}</div>
+                            <div class="progress mt-1" style="height: 6px" aria-hidden="true">
+                              <div
+                                class="progress-bar bg-primary"
+                                [style.width.%]="porcentajeBarra(c.monto, maxMontoCliente())"
+                              ></div>
+                            </div>
+                          </td>
+                          <td class="text-end">{{ c.pedidos }}</td>
+                          <td class="text-end fw-semibold">S/ {{ c.monto.toFixed(2) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+  }
+</section>

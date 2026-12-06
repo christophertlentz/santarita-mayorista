@@ -3,6 +3,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Presentation, Product } from '../../../models/product';
 import { ProductService } from '../../../core/services/product.service';
 import { CartService } from '../../../core/services/cart.service';
+import { extraerMensajeError } from '../../../core/utils/http-error';
 
 @Component({
   selector: 'app-product-detail',
@@ -56,13 +57,25 @@ export class ProductDetail implements OnInit {
   ngOnInit(): void {
     // Lee el :id de la ruta /catalogo/:id
     const id = Number(this.route.snapshot.paramMap.get('id'));
-    this.productService.getProductById(id).subscribe(respuesta => {
-      if (respuesta.isSuccess && respuesta.data) {
-        this.producto.set(respuesta.data);
-      } else {
-        this.error.set(respuesta.errorMessage || 'Producto no encontrado');
-      }
+    if (!Number.isInteger(id) || id <= 0) {
+      this.error.set('Producto no encontrado');
       this.cargando.set(false);
+      return;
+    }
+
+    this.productService.getProductById(id).subscribe({
+      next: respuesta => {
+        if (respuesta.isSuccess && respuesta.data) {
+          this.producto.set(respuesta.data);
+        } else {
+          this.error.set(respuesta.errorMessage || 'Producto no encontrado');
+        }
+        this.cargando.set(false);
+      },
+      error: err => {
+        this.error.set(extraerMensajeError(err, 'No se pudo cargar el detalle del producto.'));
+        this.cargando.set(false);
+      }
     });
   }
 

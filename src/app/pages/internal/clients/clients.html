@@ -1,0 +1,233 @@
+<section>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <a routerLink="/panel" class="text-decoration-none small">
+        <i class="bi bi-arrow-left"></i> Volver al panel
+      </a>
+      <h1 class="h3 mb-0">Gestión de créditos de clientes</h1>
+    </div>
+    <button
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      (click)="cargar()"
+      [disabled]="cargando()"
+    >
+      <i class="bi bi-arrow-clockwise"></i> Actualizar
+    </button>
+  </div>
+
+  <!-- Resumen crediticio -->
+  <div class="row g-2 mb-3">
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Clientes activos</div>
+          <div class="fs-5 fw-bold">{{ clientes().length }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Con línea asignada</div>
+          <div class="fs-5 fw-bold text-success">{{ conCredito() }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Crédito total asignado</div>
+          <div class="fs-5 fw-bold">S/ {{ totalLinea().toFixed(2) }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Deuda acumulada</div>
+          <div class="fs-5 fw-bold text-danger">S/ {{ totalDeuda().toFixed(2) }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  @if (mensaje()) {
+    <div class="alert alert-success alert-dismissible fade show" role="status">
+      <i class="bi bi-check-circle"></i> {{ mensaje() }}
+      <button type="button" class="btn-close" aria-label="Cerrar" (click)="mensaje.set('')"></button>
+    </div>
+  }
+
+  <!-- Formulario de modificación de línea de crédito -->
+  @if (editando(); as cli) {
+    <div class="card shadow-sm mb-4 border-success">
+      <div class="card-header bg-success text-white fw-semibold">
+        <i class="bi bi-credit-card"></i> Modificar línea de crédito · {{ cli.nombreNegocio }}
+      </div>
+      <div class="card-body">
+        <div class="row g-2 small text-secondary mb-3">
+          <div class="col-md-4">
+            <strong>Documento:</strong> {{ cli.tipoDocumento }} {{ cli.numeroDocumento }}
+          </div>
+          <div class="col-md-4"><strong>Contacto:</strong> {{ cli.nombreContacto }}</div>
+          <div class="col-md-4">
+            <strong>Deuda actual:</strong> S/ {{ cli.saldoDeuda.toFixed(2) }}
+          </div>
+        </div>
+
+        <form [formGroup]="form" (ngSubmit)="guardarCredito()" novalidate>
+          <div class="row g-3 align-items-end">
+            <div class="col-sm-6 col-md-4">
+              <label for="lineaCredito" class="form-label">Nueva línea de crédito (S/)</label>
+              <input
+                id="lineaCredito"
+                type="number"
+                min="0"
+                step="0.01"
+                class="form-control"
+                formControlName="lineaCredito"
+                [class.is-invalid]="
+                  form.controls.lineaCredito.invalid && form.controls.lineaCredito.touched
+                "
+              />
+              @if (form.controls.lineaCredito.invalid && form.controls.lineaCredito.touched) {
+                <div class="invalid-feedback">
+                  Ingresa un monto válido (mínimo S/ {{ cli.saldoDeuda.toFixed(2) }}).
+                </div>
+              }
+            </div>
+            <div class="col-sm-6 col-md-8 d-flex gap-2">
+              <button type="submit" class="btn btn-success" [disabled]="guardando()">
+                @if (guardando()) {
+                  <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                  Guardando...
+                } @else {
+                  <i class="bi bi-check-lg"></i> Guardar crédito
+                }
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                (click)="cancelarEdicion()"
+                [disabled]="guardando()"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+
+          @if (errorEdicion()) {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">
+              <i class="bi bi-exclamation-triangle"></i> {{ errorEdicion() }}
+            </div>
+          }
+        </form>
+      </div>
+    </div>
+  }
+
+  <!-- Buscador -->
+  <div class="row g-2 mb-3">
+    <div class="col-md-6">
+      <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-search"></i></span>
+        <input
+          #busq
+          type="search"
+          class="form-control"
+          placeholder="Buscar por negocio, contacto, RUC/DNI o correo"
+          aria-label="Buscar clientes"
+          [value]="busqueda()"
+          (input)="busqueda.set(busq.value)"
+        />
+      </div>
+    </div>
+  </div>
+
+  @if (cargando()) {
+    <div class="text-center py-5">
+      <div class="spinner-border text-success" role="status"></div>
+      <p class="mt-2 text-secondary">Cargando clientes...</p>
+    </div>
+  } @else if (error()) {
+    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+      <span><i class="bi bi-exclamation-triangle"></i> {{ error() }}</span>
+      <button type="button" class="btn btn-outline-danger btn-sm" (click)="cargar()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (clientes().length === 0) {
+    <div class="card shadow-sm">
+      <div class="card-body text-center py-5">
+        <i class="bi bi-people fs-1 text-secondary"></i>
+        <p class="mt-2 mb-0 text-secondary">No hay clientes registrados.</p>
+      </div>
+    </div>
+  } @else if (filtrados().length === 0) {
+    <div class="text-center py-4">
+      <p class="text-secondary mb-2">No se encontraron clientes con esa búsqueda.</p>
+      <button type="button" class="btn btn-outline-success btn-sm" (click)="busqueda.set('')">
+        Limpiar búsqueda
+      </button>
+    </div>
+  } @else {
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead class="table-light">
+          <tr>
+            <th>Cliente / Negocio</th>
+            <th>Documento</th>
+            <th>Contacto</th>
+            <th class="text-end">Línea de crédito</th>
+            <th class="text-end">Saldo deuda</th>
+            <th class="text-end">Disponible</th>
+            <th class="text-end">Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of filtrados(); track c.id) {
+            <tr [class.table-success]="editando()?.id === c.id">
+              <td>
+                <div class="fw-semibold">{{ c.nombreNegocio }}</div>
+                <div class="small text-secondary">{{ c.correo }}</div>
+              </td>
+              <td class="small">{{ c.tipoDocumento }} {{ c.numeroDocumento }}</td>
+              <td class="small">
+                <div>{{ c.nombreContacto }}</div>
+                <div class="text-secondary">{{ c.telefono }}</div>
+              </td>
+              <td class="text-end fw-semibold">S/ {{ c.lineaCredito.toFixed(2) }}</td>
+              <td class="text-end" [class.text-danger]="c.saldoDeuda > 0">
+                S/ {{ c.saldoDeuda.toFixed(2) }}
+              </td>
+              <td class="text-end">
+                <div class="fw-semibold" [class.text-success]="c.disponible > 0">
+                  S/ {{ c.disponible.toFixed(2) }}
+                </div>
+                @if (c.lineaCredito > 0) {
+                  <div class="progress mt-1" style="height: 4px" aria-hidden="true">
+                    <div
+                      class="progress-bar"
+                      [class]="porcentajeUso(c) > 80 ? 'bg-danger' : 'bg-success'"
+                      [style.width.%]="porcentajeUso(c)"
+                    ></div>
+                  </div>
+                }
+              </td>
+              <td class="text-end">
+                <button
+                  type="button"
+                  class="btn btn-outline-primary btn-sm"
+                  (click)="abrirEdicion(c)"
+                >
+                  <i class="bi bi-pencil"></i> Crédito
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

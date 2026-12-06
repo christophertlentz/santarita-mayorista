@@ -5,10 +5,15 @@
     @if (pedidoNumero()) {
       <div class="alert alert-success" role="status">
         <h3 class="h5"><i class="bi bi-check-circle"></i> ¡Pedido registrado!</h3>
-        <p class="mb-2">
+        <p class="mb-3">
           Tu número de pedido es <strong>{{ pedidoNumero() }}</strong>.
         </p>
-        <a routerLink="/catalogo" class="btn btn-success btn-sm">Seguir comprando</a>
+        <div class="d-flex flex-wrap gap-2">
+          <a routerLink="/mis-pedidos" class="btn btn-success btn-sm">
+            <i class="bi bi-receipt"></i> Ver mis pedidos
+          </a>
+          <a routerLink="/catalogo" class="btn btn-outline-success btn-sm">Seguir comprando</a>
+        </div>
       </div>
     } @else if (cartService.cantidadProductos() > 0) {
       <div class="card shadow-sm mb-3">
@@ -45,6 +50,12 @@
             <option value="Contado">Contado</option>
             <option value="Crédito">Crédito</option>
           </select>
+          @if (formaPago === 'Crédito') {
+            <div class="form-text">
+              Crédito disponible estimado:
+              <strong>S/ {{ creditoDisponible().toFixed(2) }}</strong>
+            </div>
+          }
         </div>
       </div>
 

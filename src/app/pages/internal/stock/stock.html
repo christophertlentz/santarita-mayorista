@@ -1,0 +1,195 @@
+<section>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <a routerLink="/panel" class="text-decoration-none small">
+        <i class="bi bi-arrow-left"></i> Volver al panel
+      </a>
+      <h1 class="h3 mb-0">Control y actualización de stock</h1>
+    </div>
+    <button
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      (click)="cargar()"
+      [disabled]="cargando()"
+    >
+      <i class="bi bi-arrow-clockwise"></i> Actualizar lista
+    </button>
+  </div>
+
+  <!-- Resumen de inventario -->
+  <div class="row g-3 mb-3">
+    <div class="col-sm-4">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-3">
+          <div class="small text-secondary">Total productos</div>
+          <div class="fs-4 fw-bold">{{ productos().length }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-4">
+      <div class="card shadow-sm h-100 border-danger-subtle">
+        <div class="card-body py-3">
+          <div class="small text-secondary">Agotados (stock 0)</div>
+          <div class="fs-4 fw-bold text-danger">{{ totalAgotados() }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-4">
+      <div class="card shadow-sm h-100 border-warning-subtle">
+        <div class="card-body py-3">
+          <div class="small text-secondary">Stock bajo (≤ mínimo)</div>
+          <div class="fs-4 fw-bold text-warning-emphasis">{{ totalStockBajo() }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filtros -->
+  <div class="row g-2 mb-3 align-items-center">
+    <div class="col-md-5">
+      <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-search"></i></span>
+        <input
+          #busq
+          type="search"
+          class="form-control"
+          placeholder="Buscar por nombre o marca"
+          aria-label="Buscar producto"
+          [value]="busqueda()"
+          (input)="busqueda.set(busq.value)"
+        />
+      </div>
+    </div>
+    <div class="col-md-4">
+      <select
+        #selCat
+        class="form-select"
+        aria-label="Filtrar por categoría"
+        [value]="categoria()"
+        (change)="categoria.set(selCat.value)"
+      >
+        <option value="">Todas las categorías</option>
+        @for (cat of categorias(); track cat) {
+          <option [value]="cat">{{ cat }}</option>
+        }
+      </select>
+    </div>
+    <div class="col-md-3">
+      <div class="form-check">
+        <input
+          #chkAlertas
+          id="soloAlertas"
+          type="checkbox"
+          class="form-check-input"
+          [checked]="soloAlertas()"
+          (change)="soloAlertas.set(chkAlertas.checked)"
+        />
+        <label for="soloAlertas" class="form-check-label small">Solo agotados / stock bajo</label>
+      </div>
+    </div>
+  </div>
+
+  @if (mensaje()) {
+    <div class="alert alert-success alert-dismissible fade show" role="status">
+      <i class="bi bi-check-circle"></i> {{ mensaje() }}
+      <button
+        type="button"
+        class="btn-close"
+        aria-label="Cerrar"
+        (click)="mensaje.set('')"
+      ></button>
+    </div>
+  }
+
+  @if (cargando()) {
+    <div class="text-center py-5">
+      <div class="spinner-border text-success" role="status"></div>
+      <p class="mt-2 text-secondary">Cargando inventario...</p>
+    </div>
+  } @else if (error()) {
+    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+      <span><i class="bi bi-exclamation-triangle"></i> {{ error() }}</span>
+      <button type="button" class="btn btn-outline-danger btn-sm" (click)="cargar()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (filtrados().length === 0) {
+    <div class="text-center py-5">
+      <p class="text-secondary mb-2">No se encontraron productos con esos filtros.</p>
+      <button type="button" class="btn btn-outline-success btn-sm" (click)="limpiarFiltros()">
+        Limpiar filtros
+      </button>
+    </div>
+  } @else {
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead class="table-light">
+          <tr>
+            <th>ID</th>
+            <th>Producto</th>
+            <th>Categoría</th>
+            <th class="text-end">Stock actual</th>
+            <th class="text-end">Stock mín.</th>
+            <th>Estado</th>
+            <th style="width: 240px">Nuevo stock (und.)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of filtrados(); track p.id) {
+            <tr>
+              <td>{{ p.id }}</td>
+              <td>
+                <div class="fw-semibold">{{ p.nombre }}</div>
+                <div class="small text-secondary">{{ p.marca }}</div>
+              </td>
+              <td>{{ p.categoria }}</td>
+              <td class="text-end fw-semibold">{{ p.stock }}</td>
+              <td class="text-end text-secondary">{{ p.stockMinimo ?? 0 }}</td>
+              <td>
+                @if (p.stock === 0) {
+                  <span class="badge bg-danger">Agotado</span>
+                } @else if (p.stock <= (p.stockMinimo ?? 0)) {
+                  <span class="badge bg-warning text-dark">Stock bajo</span>
+                } @else {
+                  <span class="badge bg-success">Disponible</span>
+                }
+              </td>
+              <td>
+                <div class="input-group input-group-sm">
+                  <input
+                    #inpStock
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="form-control"
+                    [attr.aria-label]="'Nuevo stock para ' + p.nombre"
+                    [class.is-invalid]="!!errorFila()[p.id]"
+                    [value]="valorBorrador(p)"
+                    (input)="cambiarBorrador(p.id, inpStock.value)"
+                    (keyup.enter)="guardarStock(p)"
+                    [disabled]="guardandoId() === p.id"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-success"
+                    (click)="guardarStock(p)"
+                    [disabled]="guardandoId() !== null || !haCambiado(p)"
+                  >
+                    @if (guardandoId() === p.id) {
+                      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                    } @else {
+                      <i class="bi bi-check-lg"></i> Guardar
+                    }
+                  </button>
+                </div>
+                @if (errorFila()[p.id]) {
+                  <div class="text-danger small mt-1">{{ errorFila()[p.id] }}</div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

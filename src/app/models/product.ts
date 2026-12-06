@@ -13,6 +13,12 @@ export interface Product {
   marca: string;
   categoria: string;
   stock: number;           // Stock disponible en unidades
-  imagen?: string;
+  stockMinimo?: number;    // Umbral de alerta de reposición (HU09)
+  imagen?: string | null;
   presentaciones: Presentation[];
+}
+
+export interface StockActualizado {
+  id: number;
+  stock: number;
 }

@@ -1,0 +1,304 @@
+<section>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <a routerLink="/panel" class="text-decoration-none small">
+        <i class="bi bi-arrow-left"></i> Volver al panel
+      </a>
+      <h1 class="h3 mb-0">Gestión de pedidos y despacho</h1>
+    </div>
+    <button
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      (click)="cargar()"
+      [disabled]="cargando()"
+    >
+      <i class="bi bi-arrow-clockwise"></i> Actualizar
+    </button>
+  </div>
+
+  @if (!puedeActualizarEstado()) {
+    <div class="alert alert-info py-2 small" role="status">
+      <i class="bi bi-eye"></i> Estás viendo los pedidos en modo consulta. El cambio de estado está
+      reservado para los roles <strong>Administrador</strong> y <strong>Despachador</strong>.
+    </div>
+  }
+
+  <!-- KPIs por estado -->
+  <div class="row g-2 mb-3">
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Pendientes</div>
+          <div class="fs-5 fw-bold text-warning-emphasis">{{ conteoPorEstado().Pendiente }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Preparados</div>
+          <div class="fs-5 fw-bold text-info-emphasis">{{ conteoPorEstado().Preparado }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">En reparto</div>
+          <div class="fs-5 fw-bold text-primary">{{ conteoPorEstado()['En reparto'] }}</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body py-2 px-3">
+          <div class="small text-secondary">Entregados</div>
+          <div class="fs-5 fw-bold text-success">{{ conteoPorEstado().Entregado }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filtros -->
+  <div class="row g-2 mb-3">
+    <div class="col-md-6">
+      <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-search"></i></span>
+        <input
+          #busq
+          type="search"
+          class="form-control"
+          placeholder="Buscar por número de pedido o negocio"
+          aria-label="Buscar pedido"
+          [value]="busqueda()"
+          (input)="busqueda.set(busq.value)"
+        />
+      </div>
+    </div>
+    <div class="col-md-4">
+      <select
+        #selFiltro
+        class="form-select"
+        aria-label="Filtrar por estado"
+        [value]="filtroEstado()"
+        (change)="filtroEstado.set($any(selFiltro.value))"
+      >
+        <option value="">Todos los estados</option>
+        @for (est of estados; track est) {
+          <option [value]="est">{{ est }}</option>
+        }
+      </select>
+    </div>
+    @if (busqueda() || filtroEstado()) {
+      <div class="col-md-2 d-grid">
+        <button type="button" class="btn btn-outline-secondary" (click)="limpiarFiltros()">
+          Limpiar
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (mensaje()) {
+    <div class="alert alert-success alert-dismissible fade show" role="status">
+      <i class="bi bi-check-circle"></i> {{ mensaje() }}
+      <button type="button" class="btn-close" aria-label="Cerrar" (click)="mensaje.set('')"></button>
+    </div>
+  }
+
+  @if (errorAccion()) {
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+      <i class="bi bi-exclamation-triangle"></i> {{ errorAccion() }}
+      <button
+        type="button"
+        class="btn-close"
+        aria-label="Cerrar"
+        (click)="errorAccion.set('')"
+      ></button>
+    </div>
+  }
+
+  @if (cargando()) {
+    <div class="text-center py-5">
+      <div class="spinner-border text-success" role="status"></div>
+      <p class="mt-2 text-secondary">Cargando pedidos...</p>
+    </div>
+  } @else if (error()) {
+    <div class="alert alert-danger d-flex justify-content-between align-items-center" role="alert">
+      <span><i class="bi bi-exclamation-triangle"></i> {{ error() }}</span>
+      <button type="button" class="btn btn-outline-danger btn-sm" (click)="cargar()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (pedidos().length === 0) {
+    <div class="card shadow-sm">
+      <div class="card-body text-center py-5">
+        <i class="bi bi-inbox fs-1 text-secondary"></i>
+        <p class="mt-2 mb-0 text-secondary">No hay pedidos registrados todavía.</p>
+      </div>
+    </div>
+  } @else if (filtrados().length === 0) {
+    <div class="text-center py-4">
+      <p class="text-secondary mb-2">No hay pedidos que coincidan con el filtro.</p>
+      <button type="button" class="btn btn-outline-success btn-sm" (click)="limpiarFiltros()">
+        Limpiar filtros
+      </button>
+    </div>
+  } @else {
+    <div class="table-responsive">
+      <table class="table table-hover align-middle">
+        <thead class="table-light">
+          <tr>
+            <th>Pedido</th>
+            <th>Cliente / Negocio</th>
+            <th>Fecha</th>
+            <th>Entrega / Pago</th>
+            <th class="text-end">Total</th>
+            <th>Estado</th>
+            @if (puedeActualizarEstado()) {
+              <th style="width: 240px">Actualizar estado</th>
+            }
+            <th class="text-end">Detalle</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of filtrados(); track p.id) {
+            <tr [class.table-success]="pedidoSeleccionado()?.id === p.id">
+              <td class="fw-semibold">{{ p.numero }}</td>
+              <td>{{ p.nombreNegocio }}</td>
+              <td class="small">{{ p.fecha | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="small">
+                <div>{{ p.tipoEntrega }}</div>
+                <div class="text-secondary">{{ p.formaPago }}</div>
+              </td>
+              <td class="text-end fw-semibold">S/ {{ p.total.toFixed(2) }}</td>
+              <td>
+                <span class="badge" [class]="claseEstado(p.estado)">{{ p.estado }}</span>
+              </td>
+              @if (puedeActualizarEstado()) {
+                <td>
+                  @if (p.estado === 'Entregado') {
+                    <span class="small text-secondary">
+                      <i class="bi bi-lock"></i> Finalizado
+                    </span>
+                  } @else {
+                    <div class="input-group input-group-sm">
+                      <select
+                        #selEst
+                        class="form-select"
+                        [attr.aria-label]="'Nuevo estado para ' + p.numero"
+                        [value]="estadoElegido(p)"
+                        (change)="cambiarSeleccion(p.id, selEst.value)"
+                        [disabled]="actualizandoId() === p.id"
+                      >
+                        @for (est of estadosDisponibles(p.estado); track est) {
+                          <option [value]="est" [selected]="est === estadoElegido(p)">
+                            {{ est }}
+                          </option>
+                        }
+                      </select>
+                      <button
+                        type="button"
+                        class="btn btn-success"
+                        (click)="guardarEstado(p)"
+                        [disabled]="actualizandoId() !== null || estadoElegido(p) === p.estado"
+                      >
+                        @if (actualizandoId() === p.id) {
+                          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                        } @else {
+                          Guardar
+                        }
+                      </button>
+                    </div>
+                  }
+                </td>
+              }
+              <td class="text-end">
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  [class]="
+                    pedidoSeleccionado()?.id === p.id
+                      ? 'btn-success'
+                      : 'btn-outline-secondary'
+                  "
+                  (click)="verDetalle(p)"
+                >
+                  <i class="bi bi-list-ul"></i>
+                  {{ pedidoSeleccionado()?.id === p.id ? 'Ocultar' : 'Detalle' }}
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Detalle del pedido seleccionado -->
+    @if (pedidoSeleccionado(); as sel) {
+      <div class="card shadow-sm mt-3 border-success">
+        <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
+          <span class="fw-semibold">
+            <i class="bi bi-receipt"></i> Detalle del pedido {{ sel.numero }} · {{ sel.nombreNegocio }}
+          </span>
+          <button type="button" class="btn btn-sm btn-light" (click)="cerrarDetalle()">
+            Cerrar
+          </button>
+        </div>
+        <div class="card-body">
+          @if (cargandoDetalle()) {
+            <div class="text-center py-4">
+              <div class="spinner-border spinner-border-sm text-success" role="status"></div>
+              <span class="ms-2 small text-secondary">Cargando detalle...</span>
+            </div>
+          } @else if (errorDetalle()) {
+            <div class="alert alert-danger d-flex justify-content-between align-items-center mb-0">
+              <span>{{ errorDetalle() }}</span>
+              <button
+                type="button"
+                class="btn btn-outline-danger btn-sm"
+                (click)="cargarDetalle(sel.id)"
+              >
+                Reintentar
+              </button>
+            </div>
+          } @else if (detalle().length === 0) {
+            <p class="text-secondary small mb-0">No hay productos registrados en este pedido.</p>
+          } @else {
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Producto</th>
+                    <th>Presentación</th>
+                    <th class="text-end">Cantidad</th>
+                    <th class="text-end">Unid. totales</th>
+                    <th class="text-end">Precio unit.</th>
+                    <th class="text-end">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (d of detalle(); track $index) {
+                    <tr>
+                      <td class="fw-semibold">{{ d.nombre }}</td>
+                      <td>{{ d.presentacion }}</td>
+                      <td class="text-end">{{ d.cantidad }}</td>
+                      <td class="text-end text-secondary">{{ d.cantidad * d.unidades }}</td>
+                      <td class="text-end">S/ {{ d.precioUnitario.toFixed(2) }}</td>
+                      <td class="text-end fw-semibold">S/ {{ d.subtotal.toFixed(2) }}</td>
+                    </tr>
+                  }
+                </tbody>
+                <tfoot>
+                  <tr class="table-light fw-bold">
+                    <td colspan="5" class="text-end">Total del pedido</td>
+                    <td class="text-end text-success">S/ {{ sel.total.toFixed(2) }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  }
+</section>

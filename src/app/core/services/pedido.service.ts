@@ -1,7 +1,13 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { CartItem } from '../../models/order';
+import {
+  CartItem,
+  EstadoPedido,
+  PedidoDetalleItem,
+  PedidoEstadoActualizado,
+  PedidoResumen,
+} from '../../models/order';
 import { ResponseBase } from '../../models/response-base';
 import { API_URL } from '../config/api';
 
@@ -35,5 +41,35 @@ export class PedidoService {
       }))
     };
     return this.http.post<ResponseBase<PedidoRegistrado | null>>(`${API_URL}/pedidos`, body);
+  }
+
+  // HU07: lista los pedidos del cliente autenticado → GET /pedidos?idUsuario={id}
+  listarPorUsuario(idUsuario: number): Observable<ResponseBase<PedidoResumen[]>> {
+    const params = new HttpParams().set('idUsuario', String(idUsuario));
+    return this.http.get<ResponseBase<PedidoResumen[]>>(`${API_URL}/pedidos`, { params });
+  }
+
+  // HU10: lista todos los pedidos para gestión y despacho → GET /pedidos
+  listarTodos(): Observable<ResponseBase<PedidoResumen[]>> {
+    return this.http.get<ResponseBase<PedidoResumen[]>>(`${API_URL}/pedidos`);
+  }
+
+  // HU07 / HU10: obtiene el detalle de líneas de un pedido → GET /pedidos/{id}/detalle
+  obtenerDetalle(idPedido: number): Observable<ResponseBase<PedidoDetalleItem[]>> {
+    return this.http.get<ResponseBase<PedidoDetalleItem[]>>(
+      `${API_URL}/pedidos/${idPedido}/detalle`
+    );
+  }
+
+  // HU10: actualiza el estado de un pedido → PUT /pedidos/{id}/estado
+  actualizarEstado(
+    idPedido: number,
+    estado: EstadoPedido,
+    idUsuario: number
+  ): Observable<ResponseBase<PedidoEstadoActualizado | null>> {
+    return this.http.put<ResponseBase<PedidoEstadoActualizado | null>>(
+      `${API_URL}/pedidos/${idPedido}/estado`,
+      { estado, idUsuario }
+    );
   }
 }

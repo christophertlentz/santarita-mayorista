@@ -10,6 +10,12 @@
           </div>
         }
 
+        @if (recuperarExitoso) {
+          <div class="alert alert-success" role="alert">
+            Tu contraseña fue actualizada. Ingresa con tu nueva contraseña.
+          </div>
+        }
+
         @if (errorLogin()) {
           <div class="alert alert-danger" role="alert">{{ errorLogin() }}</div>
         }
@@ -57,9 +63,12 @@
           </div>
         </form>
 
-        <p class="mt-3 mb-0 small">
-          ¿Aún no tienes cuenta? <a routerLink="/registro">Regístrate</a>
-        </p>
+        <div class="mt-3 d-flex flex-column gap-1 small">
+          <a routerLink="/recuperar">¿Olvidaste tu contraseña?</a>
+          <p class="mb-0">
+            ¿Aún no tienes cuenta? <a routerLink="/registro">Regístrate</a>
+          </p>
+        </div>
       </div>
     </div>
   </div>
