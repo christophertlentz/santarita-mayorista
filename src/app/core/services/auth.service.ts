@@ -1,11 +1,11 @@
-import { Injectable, computed, signal } from '@angular/core';
-import { Observable, delay, of, tap } from 'rxjs';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Observable, catchError, map, of, tap } from 'rxjs';
 import { Customer } from '../../models/customer';
 import { ResponseBase } from '../../models/response-base';
-import { ACCOUNTS_MOCK, Account } from '../data/customers.mock';
+import { API_URL } from '../config/api';
 
 const SESSION_KEY = 'santarita-sesion';
-const ACCOUNTS_KEY = 'santarita-cuentas';
 
 export type Rol = Customer['rol'];
 
@@ -23,67 +23,38 @@ export interface RegisterData {
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  // Cuentas de prueba + las que se registran desde el formulario
-  private cuentas: Account[] = [...ACCOUNTS_MOCK, ...this.cargarCuentas()];
+  private http = inject(HttpClient);
 
   // Usuario con sesión iniciada (se recupera al recargar la página)
   readonly usuario = signal<Customer | null>(this.cargarSesion());
   readonly estaAutenticado = computed(() => this.usuario() !== null);
 
-  // HU02: iniciar sesión con correo y contraseña
+  // HU02: iniciar sesión contra la API (Lambda 1884_sr_acceso → usp_Login)
   login(correo: string, password: string): Observable<ResponseBase<Customer | null>> {
-    const buscado = correo.trim().toLowerCase();
-    const cuenta = this.cuentas.find(
-      (c) => c.cliente.correo.toLowerCase() === buscado && c.password === password,
-    );
-
-    // HU02, escenario 2: el mensaje no indica cuál de los dos datos falló
-    const respuesta = cuenta
-      ? this.ok(cuenta.cliente)
-      : this.error('0401', 'Correo o contraseña incorrectos');
-
-    return of(respuesta).pipe(
-      delay(300),
-      tap((r) => {
-        if (r.isSuccess) this.guardarSesion(r.data);
-      }),
-    );
+    return this.http
+      .post<ResponseBase<Customer | null>>(`${API_URL}/login`, { correo: correo.trim().toLowerCase(), password })
+      .pipe(
+        tap(r => {
+          if (r.isSuccess) this.guardarSesion(r.data);
+        }),
+        catchError(() => of(this.error('0500', 'No se pudo conectar con el servidor.')))
+      );
   }
 
-  // HU01: registrar un cliente mayorista
+  // HU01: registrar un cliente mayorista (Lambda 1884_sr_acceso → usp_RegistrarCliente)
   register(datos: RegisterData): Observable<ResponseBase<Customer | null>> {
-    const correo = datos.correo.trim().toLowerCase();
-
-    // HU01, escenario 3: el documento ya está registrado
-    if (this.cuentas.some((c) => c.cliente.numeroDocumento === datos.numeroDocumento)) {
-      return of(this.error('0409', `Ya tienes una cuenta con ese ${datos.tipoDocumento}.`)).pipe(
-        delay(300),
-      );
-    }
-    if (this.cuentas.some((c) => c.cliente.correo.toLowerCase() === correo)) {
-      return of(this.error('0409', 'Ya tienes una cuenta con ese correo.')).pipe(delay(300));
-    }
-
-    const cliente: Customer = {
-      id: Math.max(...this.cuentas.map((c) => c.cliente.id)) + 1,
-      tipoDocumento: datos.tipoDocumento,
-      numeroDocumento: datos.numeroDocumento,
+    const body = {
+      ...datos,
+      correo: datos.correo.trim().toLowerCase(),
       nombreNegocio: datos.nombreNegocio.trim(),
       nombreContacto: datos.nombreContacto.trim(),
       direccion: datos.direccion.trim(),
-      telefono: datos.telefono,
-      correo,
-      lineaCredito: 0,
-      saldoDeuda: 0,
-      rol: 'cliente',
     };
-
-    return of(this.ok(cliente)).pipe(
-      delay(300),
-      tap(() => {
-        this.cuentas = [...this.cuentas, { cliente, password: datos.password }];
-        this.guardarCuentas();
-      }),
+    return this.http.post<ResponseBase<{ id: number } | null>>(`${API_URL}/registro`, body).pipe(
+      map(r => r.isSuccess && r.data
+        ? this.ok({ ...body, id: r.data.id, lineaCredito: 0, saldoDeuda: 0, rol: 'cliente' } as Customer)
+        : this.error(r.errorCode, r.errorMessage)),
+      catchError(() => of(this.error('0500', 'No se pudo conectar con el servidor.')))
     );
   }
 
@@ -104,7 +75,7 @@ export class AuthService {
     return { isSuccess: false, errorCode, errorMessage, data: null };
   }
 
-  // La sesión guarda solo los datos del cliente, nunca la contraseña
+  // La sesión guarda solo los datos del usuario, nunca la contraseña
   private guardarSesion(usuario: Customer | null): void {
     this.usuario.set(usuario);
     try {
@@ -120,24 +91,6 @@ export class AuthService {
       return JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null');
     } catch {
       return null;
-    }
-  }
-
-  // Solo se guardan las cuentas registradas desde el formulario (las de prueba ya están en el código)
-  private guardarCuentas(): void {
-    const registradas = this.cuentas.slice(ACCOUNTS_MOCK.length);
-    try {
-      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(registradas));
-    } catch {
-      /* sin almacenamiento */
-    }
-  }
-
-  private cargarCuentas(): Account[] {
-    try {
-      return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? '[]');
-    } catch {
-      return [];
     }
   }
 }
